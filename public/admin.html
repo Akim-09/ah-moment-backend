@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin - A&H Moment</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/admin.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💫</text></svg>">
+</head>
+<body>
+  <div class="bg-overlay"></div>
+  <header>
+    <div class="logo">
+      <span class="logo-icon">👑</span>
+      <h1>Admin <span class="accent">Panel</span></h1>
+    </div>
+    <div class="header-actions">
+      <a href="/" class="btn btn-bg">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        Home
+      </a>
+      <button class="btn btn-secondary" id="logoutBtn">Sign Out</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="admin-section">
+      <h2>Users</h2>
+      <div class="admin-table-wrap">
+        <table class="admin-table" id="usersTable">
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Memories</th></tr>
+          </thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-section">
+      <div class="admin-section-header">
+        <h2>All Memories</h2>
+        <div class="admin-stats" id="adminStats"></div>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table" id="memoriesTable">
+          <thead>
+            <tr><th>File</th><th>User</th><th>Type</th><th>Size</th><th>Uploaded</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="memoriesBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/auth.js"></script>
+  <script>
+    requireAuth();
+
+    const user = getUser();
+    if (!user || !user.isAdmin) {
+      window.location.href = '/';
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      try { await apiFetch('/api/logout', { method: 'POST' }); } catch {}
+      clearAuth();
+      window.location.href = '/login.html';
+    });
+
+    async function loadData() {
+      const [usersRes, memoriesRes] = await Promise.all([
+        apiFetch('/api/admin/users'),
+        apiFetch('/api/memories')
+      ]);
+      const users = await usersRes.json();
+      const memories = await memoriesRes.json();
+
+      const userMap = {};
+      users.forEach(u => { userMap[u.id] = u; });
+
+      document.getElementById('adminStats').textContent = `${memories.length} memories · ${users.length} users`;
+
+      const usersBody = document.getElementById('usersBody');
+      usersBody.innerHTML = users.map(u => `
+        <tr>
+          <td><strong>${u.name}</strong></td>
+          <td>${u.email}</td>
+          <td>${u.isAdmin ? '<span class="badge badge-admin">Admin</span>' : '<span class="badge badge-user">User</span>'}</td>
+          <td>${new Date(u.createdAt).toLocaleDateString()}</td>
+          <td>${memories.filter(m => m.userId === u.id).length}</td>
+        </tr>
+      `).join('');
+
+      const memoriesBody = document.getElementById('memoriesBody');
+      if (memories.length === 0) {
+        memoriesBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:40px">No memories uploaded yet</td></tr>';
+        return;
+      }
+      memoriesBody.innerHTML = memories.map(m => `
+        <tr>
+          <td>
+            <div class="mem-name">${m.originalName}</div>
+            ${m.caption ? `<div class="mem-caption">${m.caption}</div>` : ''}
+          </td>
+          <td>${userMap[m.userId] ? userMap[m.userId].name : 'Unknown'}</td>
+          <td><span class="badge badge-${m.type}">${m.type}</span></td>
+          <td>${formatSize(m.size)}</td>
+          <td>${new Date(m.uploadedAt).toLocaleDateString()}</td>
+          <td>
+            <button class="btn-sm btn-view" onclick="window.open('/uploads/${m.filename}','_blank')" title="View">👁</button>
+            <button class="btn-sm btn-dl" onclick="window.open('/api/download/${m.id}','_blank')" title="Download">⬇</button>
+            <button class="btn-sm btn-del" onclick="deleteMemory('${m.id}')" title="Delete">✕</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    async function deleteMemory(id) {
+      if (!confirm('Delete this memory permanently?')) return;
+      try {
+        await apiFetch(`/api/admin/memories/${id}`, { method: 'DELETE' });
+        loadData();
+      } catch (e) {
+        alert('Failed to delete: ' + e.message);
+      }
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
